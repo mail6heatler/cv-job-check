@@ -101,7 +101,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}details ul{displa
 .job{flex:1;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px;font-size:13px}.job .ttl{grid-column:1/-1}
 .levels{padding-inline:14px;gap:6px}.levels button{padding:8px 9px 9px}.list,.foot,.msg,.made{padding-inline:14px}
 .start{grid-template-columns:1fr 1fr}.hello{padding-inline:24px}}
-@media(max-width:1079px),(max-height:700px){.match .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-14px;padding:3px 14px}.chip{flex:none;white-space:nowrap}.match{gap:9px}.match h2{margin-bottom:3px}}
+@media(max-width:639px),(max-width:1079px) and (max-height:900px),(max-height:700px){.match .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-14px;padding:3px 14px}.chip{flex:none;white-space:nowrap}.match{gap:9px}.match h2{margin-bottom:3px}}
 @media(max-width:820px){.brand .long,.bar .long{display:none}}
 @media(max-width:639px){
 .top{padding:0 10px;gap:4px}nav a{padding:0 8px;font-size:14px}.under{inset-inline:8px}.acts{gap:0}.tool{padding:0 9px}.tool.main{font-size:0;gap:0}.n{display:none}
