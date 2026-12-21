@@ -73,7 +73,7 @@ export function Desk({ ref, painted, marks, active, activeMark, scanning, run, f
     return () => clearTimeout(t);
   }, [active, activeMark, boxes, scanning, edit, flipped, hold]);
   useLayoutEffect(() => { if (scanning) fly(null, false); }, [scanning, run]);
-  useEffect(() => { setTurning(true); setFinder(null); }, [flipped]);
+  const turned = useRef(false); useEffect(() => { if (!turned.current) { turned.current = true; return; } setTurning(true); setFinder(null); }, [flipped]);
 
   useEffect(() => {
     const s = stage.current, wheel = e => { e.preventDefault(); if (e.ctrlKey || e.metaKey) { const r = s.getBoundingClientRect(); zoomBy(Math.exp(-e.deltaY / 240), e.clientX - r.left, e.clientY - r.top); } else pan(-e.deltaX, -e.deltaY); };
@@ -118,7 +118,7 @@ export function Desk({ ref, painted, marks, active, activeMark, scanning, run, f
           <AnimatePresence>{gain && <motion.div key={gain.key} className="gain" aria-hidden="true" style={{ left: gain.x, top: gain.y }} initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: 1, opacity: 1, y: -14 }} exit={{ opacity: 0, y: -70 }} transition={{ type: "spring", stiffness: 420, damping: 18 }}>+{gain.plus}</motion.div>}</AnimatePresence>
           <AnimatePresence>{stamp && <motion.div key="stamp" className="stamp" initial={{ scale: 3.2, opacity: 0, rotate: -2 }} animate={{ scale: 1, opacity: 1, rotate: -9 }} exit={{ opacity: 0 }} transition={{ type: "spring", stiffness: 340, damping: 21, delay: 0.7 }}>All checks passed</motion.div>}</AnimatePresence>
         </div>
-        <div className="back face" aria-hidden={!flipped}>{back(tall)}</div>
+        {(flipped || turning) && <div className="back face" aria-hidden={!flipped}>{back(tall)}</div>}
       </motion.div>
     </motion.div>
   </main>;
