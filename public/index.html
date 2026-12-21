@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Job link tester</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10171c);--ink:light-dark(#14232b,#e6eef1);--dim:light-dark(#4d616b,#9fb2bb);--band:light-dark(#d5ecf3,#17303b);--line:light-dark(#c9d8de,#2c3f49);--go:light-dark(#0b5f7d,#8fd3ec);--on:light-dark(#fff,#0b1a21);--read:light-dark(#1b6e3c,#86d8a3);--partial:light-dark(#8a5300,#f0bd6a);--paste:light-dark(#a3264b,#f59ab4)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+.w{max-width:860px;margin:auto;padding:0 18px}
+header{background:var(--band);padding:34px 0 30px}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.08;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:22px;line-height:1.2;margin:0 0 4px}h3{font-size:16px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:66ch}.dim{color:var(--dim)}
+form{display:grid;gap:10px;margin-top:18px}label{font-weight:600}
+input,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1.5px solid var(--dim);border-radius:8px;padding:11px 12px}
+.row{display:grid;grid-template-columns:1fr auto;gap:10px}
+button{font:inherit;font-weight:650;min-height:46px;padding:0 20px;border:0;border-radius:8px;background:var(--go);color:var(--on);cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+main.w{padding-top:26px;padding-bottom:60px}
+.s{font-weight:700}.read{color:var(--read)}.partial{color:var(--partial)}.paste,.error{color:var(--paste)}
+dl{display:grid;grid-template-columns:8.5em 1fr;gap:7px 14px;margin:16px 0}dt{color:var(--dim)}dd{margin:0}
+ul{margin:0;padding-left:20px}li{margin:4px 0}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:600;min-height:32px}
+pre{white-space:pre-wrap;font:inherit;margin:8px 0 0}
+#log{border-top:1px solid var(--line);margin-top:34px;padding-top:18px}
+#log li{display:grid;grid-template-columns:1fr auto;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);margin:0}#log ul{list-style:none;padding:0}
+[hidden]{display:none!important}
+@media(max-width:560px){.row{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:8px}}
+</style>
+</head>
+<body>
+<header><div class="w">
+  <h1>Job link tester</h1>
+  <p>Paste a job link to see what the tool can read from it. Nothing you enter is saved.</p>
+  <form id="f1"><label for="url">Job link</label>
+    <div class="row"><input id="url" type="text" inputmode="url" autocomplete="off" placeholder="https://" required><button>Read link</button></div>
+  </form>
+</div></header>
+<main class="w">
+  <section id="out" aria-live="polite"><p class="dim">The result will show here: title, company, place, deadline and requirements.</p></section>
+  <details id="pd"><summary>Paste the job text instead</summary>
+    <form id="f2"><label for="text">Job text</label><textarea id="text" rows="8" required minlength="40"></textarea><div><button>Read text</button></div></form>
+  </details>
+  <section id="log" hidden><h2>Links tried in this visit</h2><ul></ul></section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const LABEL = { read: "Read fully", partial: "Read, please check it", paste: "Can't read this link", error: "Didn't work" };
+const nice = d => d && new Date(d + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+function show(r) {
+  const out = $("out"), j = r.job;
+  out.replaceChildren(el("p", LABEL[r.status], "s " + r.status));
+  if (!j) {
+    out.append(el("p", r.message));
+    if (r.status === "paste") { out.append(el("p", "Open the job yourself, copy its text and paste it below.")); $("pd").open = true; }
+    return;
+  }
+  out.append(el("h2", j.title || "No title found"), el("p", j.company || "Company not found", "dim"));
+  if (j.closed) out.append(el("p", "This job looks closed.", "s error"));
+  else if (j.note) out.append(el("p", j.note, "partial"));
+  const dl = el("dl");
+  for (const [k, v] of [["Location", j.location], ["Job type", j.type], ["Salary", j.salary], ["Posted", nice(j.posted)], ["Deadline", nice(j.deadline)], ["How it was read", r.method]])
+    dl.append(el("dt", k), el("dd", v || "Not found", v ? "" : "dim"));
+  out.append(dl, el("h3", `Requirements found: ${j.requirements.length}`));
+  if (j.requirements.length) { const ul = el("ul"); j.requirements.forEach(x => ul.append(el("li", x))); out.append(ul); }
+  else out.append(el("p", "No clear requirements list. The full text below is still usable.", "dim"));
+  const d = el("details"); d.append(el("summary", "Full job text"), el("pre", j.description)); out.append(d);
+}
+
+async function ask(form, body, tag) {
+  const b = form.querySelector("button"), was = b.textContent;
+  b.disabled = true; b.textContent = "Reading…";
+  let r;
+  try {
+    const res = await fetch("/api/job", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    r = await res.json();
+  } catch { r = { status: "error", message: "Couldn't reach the tool. Check your connection and try again." }; }
+  b.disabled = false; b.textContent = was;
+  show(r);
+  const li = el("li"); li.append(el("span", r.job?.title ? `${tag}: ${r.job.title}` : tag), el("span", LABEL[r.status], "s " + r.status));
+  $("log").hidden = false; $("log").querySelector("ul").prepend(li);
+}
+$("f1").addEventListener("submit", e => { e.preventDefault(); const v = $("url").value.trim(); let h = v; try { h = new URL(/^https?:/i.test(v) ? v : "https://" + v).hostname.replace(/^www\./, ""); } catch {} ask(e.target, { url: v }, h); });
+$("f2").addEventListener("submit", e => { e.preventDefault(); ask(e.target, { text: $("text").value }, "Pasted text"); });
+}
+</script>
+</body>
+</html>
