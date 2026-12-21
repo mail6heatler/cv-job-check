@@ -1,46 +1,51 @@
 # CV Verdict
 
-A free online tool, in progress, with two features:
+See a CV the way software sees it, fix it with one click, and compare it with a job post.
 
-1. Add a CV and a job link, and get a verdict on applying.
-2. Add a CV, and check its quality and how well an ATS can read it.
+Live (locked for now): https://cvverdict.vercel.app
 
-Built so far: the CV check and the job link reader. Next: the verdict.
+## What it does
 
-The CV is read inside the browser and never sent to a server. The page may only talk to its own site (see the security header in `vercel.json`). If the user asks to test the links in a CV, only those web addresses are sent. LinkedIn, and any site whose robots.txt says no, is never fetched; the user pastes the job text instead.
+- **My CV**: opens a Word file or PDF, shows the real page, and marks problems with colour boxes in three levels: Fix first, Risky and Polish. 45 checks, most of them linked to a source. Fixes change the real Word file, so your design stays. The score starts at 100 and each problem takes points away. It is our own score, not one that employers see.
+- **Clean look**: moves the text of any CV, PDF included, into one of three simple one-column designs.
+- **Country rules**: Bangladesh, United States, United Kingdom or other. Advice on photos, private details and references changes to match.
+- **Job match**: reads a job post from a link or pasted text and lights up its skills on the CV. No AI: it looks for words from a list of about 400 skills.
+- **My jobs**: a board for applications, with deadlines, calendar files and a backup.
+- **Download**: the fixed Word file, or a PDF through the browser's print window.
 
-## Files
+## Privacy
 
-- `public/index.html`, `public/app.js`: the CV check page
-- `public/cv/read.js`: reads a PDF or DOCX, as text and layout facts
-- `public/cv/checks.js`: the rules that turn those into findings
-- `public/cv/sources.js`: where each rule comes from, and when that page was last read
-- `public/job.html`, `public/job.js`: the job link page
-- `api/links.mjs`: says whether the links in a CV open
-- `scripts/vendor.mjs`: copies the PDF and DOCX libraries into the site
-- `api/job.mjs`: reads a job link for the job page
-- `lib/readJob.mjs`: decides how to read a link
-- `lib/feeds.mjs`: Greenhouse, Lever, Ashby, SmartRecruiters and Workday
-- `lib/htmlPage.mjs`: every other job page, plus robots.txt rules
-- `lib/text.mjs`: requirements, deadlines and dates
-- `lib/fetchPage.mjs`: fetches a page safely (no private addresses, size and time limits)
-- `test/`: tests with sample pages
-
-## Deploys
-
-Vercel builds every push. `main` goes to https://cvverdict.vercel.app and other branches get their own preview link.
+The CV is read, changed and saved inside the browser. It is never uploaded. Only two things go to our server: a job link or job text you give it, and the web addresses in a CV if you press the test button. The security rules in `vercel.json` stop the page from contacting any other site. The job list stays in the browser's own storage.
 
 ## Run it
 
-Run the tests: `npm install`, then `npm test`.
-Run the site on your own computer: `npm run dev`, then open http://localhost:3000.
+```
+npm install
+npm run dev     # http://localhost:3000, with the same security rules as the live site
+npm test
+node scripts/try.mjs my-cv.docx BD fixed.docx   # run every fix from the command line
+```
 
-## Adding a rule
+## Where things are
 
-1. Find a real source and add it to `sources.js` with a short summary in your own words.
-2. Add the check to `checks.js` with a level, the reason and a fix.
-3. Add a test with one CV that should trigger it and one that should not.
+| Path | What |
+| --- | --- |
+| `src/engine/read.js` | Reads PDF and Word. Every letter remembers where it came from. |
+| `src/engine/word.js`, `edit.js` | An open Word file, and the changes made to it |
+| `src/engine/checks.js`, `sources.js` | The checks, country rules and where each one comes from |
+| `src/engine/fix.js` | The score, and what can be fixed with one click |
+| `src/engine/template.js` | The clean looks |
+| `src/engine/match.js`, `skills.js` | Job match |
+| `src/engine/jobs.js` | Saved jobs and calendar files |
+| `src/ui/` | The page: React and Motion |
+| `api/`, `lib/` | The job link reader and the link test (Vercel functions) |
 
-## Libraries
+## Known limits
 
-PDF.js (Apache 2.0), JSZip (MIT) and Cheerio (MIT).
+- The wording, date and section checks work in English only.
+- Old `.doc` files aren't supported, and scanned CVs can't be repaired.
+- Clean looks leave photos out.
+- The Word preview is close to Word but not exact. The downloaded file is the real one.
+- LinkedIn, Indeed and Bdjobs.com don't allow automatic reading, so their job text has to be pasted.
+
+Built with docx-preview, PDF.js, JSZip, React and Motion. Licenses are copied to `/vendor/licenses/` in the build.

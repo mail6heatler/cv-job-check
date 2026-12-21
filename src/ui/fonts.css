@@ -1,0 +1,11 @@
+/* Fonts for drawing CVs. Each one loads only if a CV uses it and the computer doesn't have it. Carlito and Arimo have the same letter widths as Calibri and Arial. */
+@font-face{font-family:"Calibri";font-weight:400;font-style:normal;font-display:swap;src:local("Calibri"),local("Carlito"),url("@fontsource/carlito/files/carlito-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Arial";font-weight:400;font-style:normal;font-display:swap;src:local("Arial"),local("Liberation Sans"),url("@fontsource/arimo/files/arimo-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Calibri";font-weight:700;font-style:normal;font-display:swap;src:local("Calibri Bold"),local("Carlito Bold"),url("@fontsource/carlito/files/carlito-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Arial";font-weight:700;font-style:normal;font-display:swap;src:local("Arial Bold"),local("Liberation Sans Bold"),url("@fontsource/arimo/files/arimo-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Calibri";font-weight:400;font-style:italic;font-display:swap;src:local("Calibri Italic"),local("Carlito Italic"),url("@fontsource/carlito/files/carlito-latin-400-italic.woff2") format("woff2")}
+@font-face{font-family:"Arial";font-weight:400;font-style:italic;font-display:swap;src:local("Arial Italic"),local("Liberation Sans Italic"),url("@fontsource/arimo/files/arimo-latin-400-italic.woff2") format("woff2")}
+@font-face{font-family:"Calibri";font-weight:700;font-style:italic;font-display:swap;src:local("Calibri Bold Italic"),local("Carlito Bold Italic"),url("@fontsource/carlito/files/carlito-latin-700-italic.woff2") format("woff2")}
+@font-face{font-family:"Arial";font-weight:700;font-style:italic;font-display:swap;src:local("Arial Bold Italic"),local("Liberation Sans Bold Italic"),url("@fontsource/arimo/files/arimo-latin-700-italic.woff2") format("woff2")}
+@font-face{font-family:"Josefin Sans";font-weight:400;font-style:normal;font-display:swap;src:url("@fontsource/josefin-sans/files/josefin-sans-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Josefin Sans";font-weight:700;font-style:normal;font-display:swap;src:url("@fontsource/josefin-sans/files/josefin-sans-latin-700-normal.woff2") format("woff2")}

@@ -27,7 +27,11 @@ const KINDS = [
   ["references", "^(?:references?|referees?|reference)$"],
   ["personal", "^(?:personal (?:details?|information|info|data|profile)|contact(?: (?:details?|information|info|me))?|bio-?data|declaration)$"],
 ].map(([k, r]) => [k, new RegExp(r, "i")]);
-const CREATIVE = /^(?:my (?:journey|story|path|toolbox|toolkit|superpowers|adventures?|world|life)|what i(?:'|’)?(?:ve)? (?:do|did|done|know|bring|love|can do|studied|learned)|where i(?:'|’)?(?:ve)? (?:been|worked|studied|learned)|who (?:i am|am i)|(?:career )?highlights|things i(?:'|’)?(?:ve)? (?:built|made|love|do)|toolbox|toolkit|superpowers|arsenal|adventures?|the story so far|hello|hi there)[!.:]?$/i;
+export const CREATIVE = /^(?:my (?:journey|story|path|toolbox|toolkit|superpowers|adventures?|world|life)|what i(?:'|’)?(?:ve)? (?:do|did|done|know|bring|love|can do|studied|learned)|where i(?:'|’)?(?:ve)? (?:been|worked|studied|learned)|who (?:i am|am i)|(?:career )?highlights|things i(?:'|’)?(?:ve)? (?:built|made|love|do)|toolbox|toolkit|superpowers|arsenal|adventures?|the story so far|hello|hi there)[!.:]?$/i;
+
+const HEAD = [[/toolbox|toolkit|superpower/i, "Skills"], [/journey|where i(?:'|’)?ve worked/i, "Experience"], [/studied|learned/i, "Education"]]; // only names that can mean one thing; for the rest we ask
+export const headFor = t => HEAD.find(([re]) => re.test(t))?.[1];
+export const sectionOf = t => headingKind(t) || headFor(t)?.toLowerCase() || null; // also understands "My journey"
 
 const unspace = s => (/^(?:\S )+\S$/.test(s) && s.length > 6 ? s.replace(/ {2,}/g, "\u0001").replace(/ /g, "").replace(/\u0001/g, " ") : s);
 export function headingKind(text) {
@@ -109,7 +113,7 @@ const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, PHONE = /(?<![\w/])\(?\+?\(?\d[\d
 const WEB = /\b(?:https?:\/\/|www\.)[^\s<>()|,;]+|\b(?:linkedin\.com|github\.com|gitlab\.com|behance\.net|medium\.com|kaggle\.com|leetcode\.com)\/[^\s<>()|,;]+/gi;
 const each = (lines, re, keep = () => true) => lines.flatMap((l, line) => [...l.text.matchAll(re)].filter(m => keep(m[0], l)).map(m => ({ line, start: m.index, end: m.index + m[0].length, text: m[0].replace(/[.,;:]+$/, "") })));
 
-const SPACED = /(?:^|\s)(?:\p{L} ){4,}\p{L}(?:\s|$)/u;
+export const SPACED = /(?:^|\s)(?:\p{L} ){4,}\p{L}(?:\s|$)/u;
 export function contact(lines, layout) {
   const emails = each(lines, EMAIL);
   const phones = each(lines, PHONE, (t, l) => { const n = t.replace(/\D/g, "").length; return n >= 10 && n <= 15 && !/(?:19|20)\d{2}\s*[-–.]\s*(?:19|20)\d{2}/.test(t) && !/\b(?:nid|passport|birth reg|isbn|issn|doi)\b/i.test(l.text); });
@@ -144,7 +148,36 @@ const FONTS_OK = /arial|calibri|carlito|times|helvetica|verdana|georgia|garamond
 
 /* ---------- all checks ---------- */
 
-export function checkCv(cv, file = {}, now = new Date()) {
+// Countries give different advice on photos, private details and references. "any" is for jobs elsewhere or when you don't know.
+export const COUNTRIES = {
+  BD: { name: "Bangladesh", rules: [
+    ["Photo", "Many employers expect one formal photo, so we don't count it as a problem. Software still can't read it.", ["aiub", "nsu"]],
+    ["Private details", "Leave out parents' names, marital status and religion. Date of birth and nationality can matter for some jobs.", ["star", "star21"]],
+    ["References", "\"Available upon request\" is common. If you name people, give two, with office contact details.", ["aiub", "nsu"]]] },
+  US: { name: "United States", rules: [
+    ["Photo", "Don't include one.", ["harvard"]],
+    ["Private details", "Leave out age and gender, and everything else that isn't about work.", ["harvard"]],
+    ["References", "Leave them out, and leave out \"available upon request\" too.", ["davis", "harvard"]]] },
+  UK: { name: "United Kingdom", rules: [
+    ["Photo", "Don't include one.", ["kent"]],
+    ["Private details", "Leave out age, date of birth, marital status and nationality.", ["ncs", "kent"]],
+    ["References", "\"Available on request\" is fine. Leave out names and contact details.", ["ncs"]]] },
+  any: { name: "Other country", rules: [
+    ["Photo", "Rules differ. Include one only if the employer asks.", ["kent"]],
+    ["Private details", "Leave them out unless the job post asks.", ["ncs", "kent"]],
+    ["References", "Advice differs, so leaving them out is the safe choice.", ["davis", "ncs"]]] },
+};
+export function guessCountry(cv) { // only a first guess, from the phone number and address near the top
+  const t = cv.lines.slice(0, 25).map(l => l.text).join("\n");
+  return /\+?880[\s-]?1|\b01[3-9]\d{2}[\s-]?\d{6}\b|bangladesh|\bdhaka\b/i.test(t) ? "BD" : /\+44|\bunited kingdom\b|\bUK\b/.test(t) ? "UK" : /\+1[\s(.-]\(?\d{3}|\b[A-Z][a-z]+, [A-Z]{2}\b(?: \d{5})?/.test(t) ? "US" : "any";
+}
+const PRIVATE = { // which private details to point at
+  any: "date of birth|d\\.?o\\.?b\\b\\.?|father(?:'|’)?s?(?:'|’)? name|mother(?:'|’)?s?(?:'|’)? name|marital status|religion|nationality|blood group|gender|sex|height|weight|age",
+  BD: "father(?:'|’)?s?(?:'|’)? name|mother(?:'|’)?s?(?:'|’)? name|marital status|religion|blood group|gender|sex|height|weight" };
+// A picture shaped and sized like a portrait, not a skill bar or a banner.
+export const isPhoto = p => p.w >= 40 && p.w <= 230 && p.w / p.h > 0.55 && p.w / p.h < 1.3;
+
+export function checkCv(cv, file = {}, now = new Date(), country = "any") {
   const { lines, layout } = cv, findings = [], good = [];
   const flag = (id, level, title, why, fix, sources = [], marks = []) => findings.push({ id, level, title, why, fix, sources, marks: marks.slice(0, 60) });
   const pass = (bad, text) => { if (!bad) good.push(text); };
@@ -189,9 +222,12 @@ export function checkCv(cv, file = {}, now = new Date()) {
     pass(layout.tracked || layout.comments, "No leftover comments or tracked changes");
     if (layout.hidden.length) flag("hidden", "red", "Hidden or white text", "White or hidden words are visible to an ATS and to anyone who selects the text. It looks like a trick to add keywords.", "Delete it. Put real skills where people can see them.", [], each(lines, new RegExp(layout.hidden.slice(0, 20).map(h => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g")));
   }
-  if (layout.pictures || layout.charts) flag("pictures", "amber", `${count(layout.pictures + layout.charts, "picture, photo or chart", "pictures, photos or charts")} in the file`, "Words inside a picture can't be read, and skill bars or charts mean nothing to software. Pictures also make the file larger.", "Take pictures and skill bars out, and write the skill as words. Rules on photos differ by country, so keep a photo only if the employer asks for one.", ["greenhouse", "workday", "kent"]);
+  const photo = (layout.pics || []).filter(isPhoto).sort((a, b) => b.w * b.h - a.w * a.h)[0], photoOk = country === "BD" && photo, pics = layout.pictures + layout.charts - (photoOk ? 1 : 0);
+  if (photoOk) good.push("One photo, which many employers in Bangladesh expect");
+  if (pics > 0 && photo && pics === 1 && !photoOk && country !== "any") flag("pictures", "amber", "A photo", country === "US" ? "Career centers in the US say to leave it out. Software can't read it either." : "A UK CV has no photo. Software can't read it either.", "Take the photo out.", country === "US" ? ["harvard", "greenhouse"] : ["kent", "greenhouse"]);
+  else if (pics > 0) flag("pictures", "amber", `${count(pics, "picture, photo or chart", "pictures, photos or charts")} in the file`, "Words inside a picture can't be read, and skill bars or charts mean nothing to software. Pictures also make the file larger.", `Take pictures and skill bars out, and write the skill as words.${photoOk ? " Your photo can stay." : country === "any" ? " Rules on photos differ by country, so keep a photo only if the employer asks for one." : ""}`, ["greenhouse", "workday", "kent"]);
   if (layout.icons) flag("icons", "blue", count(layout.icons, "small icon"), "Icons for phone or email are pictures, so the label is lost.", "Replace each icon with a word, such as \"Phone:\".", ["buffalo", "mcphs"]);
-  pass(layout.pictures || layout.charts || layout.icons || layout.iconFont.length, "No pictures, icons or skill bars");
+  pass(pics > 0 || layout.icons || layout.iconFont.length, "No pictures, icons or skill bars");
   if (layout.pageNumbers) flag("pagenumbers", "blue", "Page numbers", "A page number can end up in the middle of your text when a reader joins the pages.", "Leave page numbers out.", ["buffalo", "mcphs"], partLines("footer").map(i => whole(lines, i)));
   if (file.size > 2.5e6) flag("size", "red", `The file is ${(file.size / 1e6).toFixed(1)} MB`, "Greenhouse can't read CVs above 2.5 MB. Large pictures are the usual reason.", "Remove or shrink pictures and save the file again.", ["greenhouse"]);
   else if (file.size) good.push(`Small file (${file.size < 1e6 ? Math.max(1, Math.round(file.size / 1e3)) + " KB" : (file.size / 1e6).toFixed(1) + " MB"})`);
@@ -256,10 +292,19 @@ export function checkCv(cv, file = {}, now = new Date()) {
   /* Private details */
   const ids = each(lines, /\b(?:nid|national id(?:entity)?(?: card)?|passport|birth (?:certificate|registration)|driving licen[cs]e|ssn)\b[^\n]{0,20}?\d[\d -]{5,}\d/gi);
   if (ids.length) flag("idnumber", "red", "An ID or passport number is on your CV", "CVs get copied and forwarded. With this number, someone could pretend to be you.", "Delete it. Give it to an employer only after you accept a job.", [], ids);
-  const personal = each(lines, /\b(?:date of birth|d\.?o\.?b\b\.?|father(?:'|’)?s?(?:'|’)? name|mother(?:'|’)?s?(?:'|’)? name|marital status|religion|nationality|blood group|gender|sex|height|weight|age)\s*[:\-–]\s*[^\n]{0,40}/gi);
-  if (personal.length) flag("personal", "blue", "Personal details that many countries advise against", "UK government advice is to leave out age, date of birth, marital status and nationality. Some countries and employers do expect them.", "Remove them for international jobs. For a local employer, keep only what the job post asks for.", ["ncs", "kent"], personal);
-  const refs = each(lines, /references? (?:(?:will be |are |is )?(?:available|provided|furnished)) (?:up)?on request/gi);
-  if (refs.length || has("references")) flag("references", "blue", refs.length ? "\"References available upon request\"" : "A references section", "Advice differs here. US universities say to leave references out. The UK's National Careers Service says this line is fine, as long as you leave out contact details.", "For US jobs, remove it. Elsewhere it's your choice, but keep names and phone numbers in a separate file until someone asks.", ["davis", "harvard", "ncs"], refs.length ? refs : sections.filter(s => s.kind === "references").map(s => whole(lines, s.line)));
+  const personal = each(lines, new RegExp(`\\b(?:${PRIVATE[country] || PRIVATE.any})\\s*[:\\-–]\\s*[^\\n]{0,40}`, "gi"));
+  if (personal.length) flag("personal", country === "US" || country === "UK" ? "amber" : "blue", "Private details you can leave out", ...(country === "BD"
+    ? ["Parents' names, marital status and religion don't show that you can do the job. Newspaper career pages in Bangladesh say you don't need them.", "Remove them, unless the job post asks. Many government forms still do.", ["star", "star21"]]
+    : country === "US" ? ["Career centers in the US say to leave out things like age and gender.", "Remove them.", ["harvard"]]
+    : country === "UK" ? ["UK government advice is to leave out age, date of birth, marital status and nationality.", "Remove them.", ["ncs", "kent"]]
+    : ["UK government advice is to leave out age, date of birth, marital status and nationality. Some countries and employers do expect them.", "Remove them for international jobs. For a local employer, keep only what the job post asks for.", ["ncs", "kent"]]), personal);
+  const refs = each(lines, /references? (?:(?:will be |are |is )?(?:available|provided|furnished)) (?:up)?on request/gi), named = has("references") && sections.some(s => s.kind === "references" && s.end - s.line > 2);
+  const line = refs.length > 0, refTitle = line ? "\"References available upon request\"" : "A references section", refMarks = line ? refs : sections.filter(s => s.kind === "references").map(s => whole(lines, s.line));
+  if (country === "BD") { if (line || named) good.push("References, which are common in Bangladesh"); }
+  else if (country === "UK") { if (named) flag("references", "blue", "References with names", "The UK's National Careers Service says to leave out the contact details of your references.", "Write \"References available on request\", and keep the names in a separate file.", ["ncs"], sections.filter(s => s.kind === "references").map(s => whole(lines, s.line))); }
+  else if (line || has("references")) flag("references", "blue", refTitle, ...(country === "US"
+    ? ["US universities say to leave out references, and this line too.", "Remove it. Keep names in a separate file until someone asks.", ["davis", "harvard"]]
+    : ["Advice differs here. US universities say to leave references out. The UK's National Careers Service says this line is fine, as long as you leave out contact details.", "For US jobs, remove it. Elsewhere it's your choice, but keep names and phone numbers in a separate file until someone asks.", ["davis", "harvard", "ncs"]]), refMarks);
 
   /* Wording */
   const rest = inSection("skills", "languages", "interests", "references", "personal", "certifications", "education", "publications", "awards"), blocks = []; // every other bullet describes work

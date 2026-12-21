@@ -1,5 +1,5 @@
 // Where each rule comes from. Every page here was read on the "checked" date, and "says" is our own summary of it.
-const ATS = "ATS company", UNI = "University career center", GOV = "Government careers service";
+const ATS = "ATS company", UNI = "University career center", GOV = "Government careers service", NEWS = "Newspaper career pages";
 const checked = "21 December 2026";
 
 export const SOURCES = {
@@ -31,5 +31,13 @@ export const SOURCES = {
     says: "Include name, phone, email and a profile link. Leave out age, date of birth, marital status and nationality. Gaps are normal. Saying that references are available on request is fine, but leave out their contact details." },
   openu: { org: "The Open University", kind: UNI, title: "How to write a CV", url: "https://www.open.edu/openlearn/education-development/employability-hub/how-write-cv",
     says: "A gap of a few months is usually no concern. Don't stretch other jobs to cover a gap, because employers check." },
+  aiub: { org: "American International University-Bangladesh", kind: UNI, title: "Brush up your CV", url: "https://www.aiub.edu/offices/opa/career-portal/brush-up-your-cv",
+    says: "Many employers in Bangladesh expect a formal photo. The line \"References available upon request\" is common. If you list references, give two or three. One page for new graduates, two for experienced people." },
+  nsu: { org: "North South University", kind: UNI, title: "Sample CV from the career center", url: "https://www.northsouth.edu/newassets/files/cpc/Sample-CV-seps.pdf",
+    says: "A passport-size photo with a white background, not a selfie. Two references with their office email and phone, never a personal number. At most two pages." },
+  star: { org: "The Daily Star (2016)", kind: NEWS, title: "How to smartly say: 'Please hire me'", url: "https://thedailystar.net/node/1298242",
+    says: "Parents' names and marital status aren't required in a CV. Date of birth and nationality can matter for certain jobs. Many Bangladeshi companies want a formal photo. Published in 2016." },
+  star21: { org: "The Daily Star (2021)", kind: NEWS, title: "Crafting a perfect resume: the basics", url: "https://epfs.thedailystar.net/TDS/2021/05/28/Bangladesh/TOG/5_03/4e8ce684a5e2c444_03.pdf",
+    says: "Religion, marital status and age don't show that you can do the job, so they aren't needed. Published in 2021." },
 };
 for (const s of Object.values(SOURCES)) s.checked = checked;

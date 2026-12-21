@@ -1,15 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { DOMParser } from "@xmldom/xmldom";
+import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import JSZip from "jszip";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
-import { readPdf, readDocx, CvError } from "../public/cv/read.js";
-import { checkCv, headingKind, findDates, findRanges, contact } from "../public/cv/checks.js";
-import { SOURCES } from "../public/cv/sources.js";
+import { readPdf, readDocx, CvError } from "../src/engine/read.js";
+import { checkCv, headingKind, findDates, findRanges, contact } from "../src/engine/checks.js";
+import { SOURCES } from "../src/engine/sources.js";
+import { useXml } from "../src/engine/word.js";
 import { checkLink } from "../api/links.mjs";
 import { PageError } from "../lib/fetchPage.mjs";
 
+useXml({ Parser: DOMParser, Serializer: XMLSerializer });
 const now = new Date(2026, 11, 21), empty = { tables: 0, columns: null, textboxes: 0, icons: 0, pictures: 0, charts: 0, scanned: [], hidden: [], tracked: 0, comments: 0, pageNumbers: false, iconFont: [], fonts: { Calibri: 900 }, sizes: { 11: 900 }, links: [] };
 // Builds a CV from plain text: "# " marks a bold heading, "- " a bullet.
 const cv = (text, layout = {}) => ({ kind: "docx", pages: 1, layout: { ...structuredClone(empty), ...layout }, lines: text.trim().split("\n").map((t, i) => ({ text: t.trim().replace(/^# /, "").replace(/^- /, "• "), part: "body", page: 1, bullet: /^\s*- /.test(t), bold: /^\s*# /.test(t), size: /^\s*# /.test(t) ? 13 : 11, style: "", group: i + 1 })) });
@@ -34,15 +36,15 @@ Also used at work: Redis, Kafka, Linux, Git, Grafana, Terraform, REST services, 
 test("a good CV gets no findings", () => assert.deepEqual(ids(cv(GOOD), { name: "Nadia_Karim_CV.docx", size: 30000 }), []));
 
 test("the strong sample is clean, and the weak sample shows its planted problems", async () => {
-  const strong = await readDocx(await readFile("public/samples/strong-cv.docx"), JSZip, DOMParser);
+  const strong = await readDocx(await readFile("public/samples/strong-cv.docx"), JSZip);
   assert.deepEqual(ids(strong, { name: "strong-cv.docx", size: 37000 }), []);
-  const weak = await readPdf(new Uint8Array(await readFile("public/samples/weak-cv.pdf")), pdfjs, { verbosity: 0 }), got = ids(weak, { name: "weak-cv.pdf", size: 4000 });
+  const weak = await readPdf(new Uint8Array(await readFile("test/files/weak-cv.pdf")), pdfjs, { verbosity: 0 }), got = ids(weak, { name: "weak-cv.pdf", size: 4000 });
   for (const id of ["spaced", "columns", "pictures", "noexperience", "noskills", "headings", "datestyle", "weak"]) assert.ok(got.includes(id), id);
   assert.equal(checkCv(weak, {}, now).findings.find(f => f.id === "columns").level, "red");
 });
 
 test("every source used by a check exists and has a link", async () => {
-  const code = await readFile("public/cv/checks.js", "utf8");
+  const code = await readFile("src/engine/checks.js", "utf8");
   const lists = [...code.matchAll(/\[(?:"[a-zA-Z]+"(?:, )?)+\]/g)].map(m => JSON.parse(m[0])).filter(a => a.some(k => SOURCES[k]));
   assert.ok(lists.length > 20);
   for (const k of lists.flat()) assert.ok(SOURCES[k], k);
@@ -100,7 +102,7 @@ test("layout facts become findings", () => {
 test("scans, other languages and broken files", async () => {
   assert.deepEqual(ids({ ...cv("x"), kind: "pdf" }), ["scan"]);
   assert.ok(ids(cv("রাফি স্যাম্পল\nrafi@example.com 01700000000\nশিক্ষাগত যোগ্যতা\nবিএসসি ইন কম্পিউটার সায়েন্স, উদাহরণ বিশ্ববিদ্যালয়, ২০২০")).includes("language"));
-  await assert.rejects(readDocx(Buffer.from("no"), JSZip, DOMParser), CvError);
+  await assert.rejects(readDocx(Buffer.from("no"), JSZip), CvError);
   await assert.rejects(readPdf(new Uint8Array(Buffer.from("no")), pdfjs, { verbosity: 0 }), CvError);
 });
 
@@ -110,7 +112,7 @@ test("DOCX: deleted text stays out, fallback copies aren't read twice, and only 
   z.file("word/document.xml", `<w:document ${ns}><w:body>${p("Hello")}<w:p><w:del><w:r><w:delText>secret</w:delText></w:r></w:del><w:r><mc:AlternateContent><mc:Choice><w:txbxContent>${p("In a box")}</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>${p("In a box")}</w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p><w:sectPr><w:headerReference r:id="r1"/></w:sectPr></w:body></w:document>`);
   z.file("word/_rels/document.xml.rels", '<Relationships><Relationship Id="r1" Target="header1.xml"/><Relationship Id="r2" Target="header2.xml"/></Relationships>');
   z.file("word/header1.xml", `<w:hdr ${ns}>${p("Top")}</w:hdr>`); z.file("word/header2.xml", `<w:hdr ${ns}>${p("Unused")}</w:hdr>`);
-  const r = await readDocx(await z.generateAsync({ type: "nodebuffer" }), JSZip, DOMParser);
+  const r = await readDocx(await z.generateAsync({ type: "nodebuffer" }), JSZip);
   assert.deepEqual(r.lines.map(l => [l.part, l.text]), [["header", "Top"], ["body", "Hello"], ["textbox", "In a box"]]); assert.equal(r.layout.textboxes, 1); assert.equal(r.layout.tracked, 1);
 });
 

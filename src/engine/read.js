@@ -5,13 +5,40 @@
 //   part  is "body", "table", "header", "footer" or "textbox"
 //   group is shared by lines that belong to one paragraph or bullet point
 
+import { CvError } from "./errors.js";
+import { WordFile, kids, kid, all, val, on } from "./word.js";
+export { CvError };
+
 const BULLET = /^\s*[•●▪■◆◦‣∙·○►▶➤➢✓✔★*\-–—\uf0b7\uf0a7\uf0d8\uf0fc\uf076\uf0a8]\s+(?=\S)/;
-const cleanText = s => s.replace(/[\u00a0\u2000-\u200a\u202f]/g, " ").replace(/\u00ad/g, "-").replace(/[\u200b\ufeff]/g, ""); // some PDFs store a normal hyphen as a "soft" one
-const blankLayout = () => ({ tables: 0, columns: null, textboxes: 0, icons: 0, pictures: 0, charts: 0, scanned: [], hidden: [], tracked: 0, comments: 0,
+// One letter as software sees it. Some PDFs store a normal hyphen as a "soft" one.
+const letter = c => (/[\u00a0\u2000-\u200a\u202f]/.test(c) ? " " : c === "\u00ad" ? "-" : /[\u200b\ufeff]/.test(c) ? "" : c);
+const cleanText = s => Array.from({ length: s.length }, (_, i) => letter(s[i])).join("");
+
+// A line is a list of letters, and each letter remembers where it came from: a place in the Word file, or a spot on the PDF page.
+// These helpers tidy the text without losing that.
+const str = cs => cs.map(c => c.c).join("");
+function squeeze(cs, tabs = "  ") {
+  const out = [];
+  for (let i = 0; i < cs.length; i++) {
+    if (!/\s/.test(cs[i].c)) { out.push(cs[i]); continue; }
+    let j = i, tab = false; while (j < cs.length && /\s/.test(cs[j].c)) tab = cs[j++].c === "\t" || tab;
+    if (out.length && j < cs.length) { // the first space keeps its place in the file; "gap" remembers that there were more
+      cs[i].c = " "; cs[i].gap = j - i; if (cs[j].a != null) cs[i].b = cs[j].a; out.push(cs[i]);
+      if (tab && tabs.length > 1) out.push({ c: " " });
+    }
+    i = j - 1;
+  }
+  return out;
+}
+const DOT = [{ c: "•" }, { c: " " }];
+function finish(l, cs, listed) {
+  const m = BULLET.exec(str(cs) + (cs.length === 1 ? " x" : "")); l.bullet = Boolean(listed || m);
+  l.src = l.bullet ? [...DOT, ...(m ? cs.slice(cs.length === 1 ? 1 : m[0].length) : cs)] : cs; l.text = str(l.src);
+  return l;
+}
+const blankLayout = () => ({ pics: [], tables: 0, columns: null, textboxes: 0, icons: 0, pictures: 0, charts: 0, scanned: [], hidden: [], tracked: 0, comments: 0,
   pageNumbers: false, iconFont: [], fonts: {}, sizes: {}, links: [] });
 const add = (map, key, n) => { if (key) map[key] = (map[key] || 0) + n; };
-
-export class CvError extends Error {}
 
 /* ---------- PDF ---------- */
 
@@ -27,8 +54,8 @@ export async function readPdf(data, pdfjs, options = {}) {
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n), [x0, y0, x1, y1] = page.view, W = x1 - x0, H = y1 - y0;
     const ops = await page.getOperatorList(), content = await page.getTextContent();
-    const biggest = pictures(ops, pdfjs.OPS, layout, W, H);
-    const items = content.items.filter(i => i.str !== undefined);
+    const biggest = pictures(ops, pdfjs.OPS, layout, W, H, [n, x0, y0]);
+    const items = content.items.filter(i => i.str !== undefined); softHyphens(items, ops, pdfjs.OPS);
     let line = null, chars = 0;
     const close = () => { if (line && line.text.trim()) lines.push(line); line = null; };
     for (const it of items) {
@@ -37,17 +64,17 @@ export async function readPdf(data, pdfjs, options = {}) {
       if (line && s.trim() && (Math.abs(y - line.y) > Math.max(size, line.size) * 0.5 || x < line.end - size * 2)) close();
       if (s.trim()) {
         const font = fontName(page, it.fontName), bold = /bold|black|heavy|semibold|demi/i.test(font);
-        if (!line) line = { text: "", part: "body", page: n, x, y, end: x, size, bold, segs: [], weight: {} };
+        if (!line) line = { text: "", cs: [], part: "body", page: n, x, y, end: x, size, bold, segs: [], weight: {} };
         const gap = x - line.end;
-        if (line.text && gap > size * 0.18 && !/\s$/.test(line.text) && !/^\s/.test(s)) line.text += " ";
+        if (line.text && gap > size * 0.18 && !/\s$/.test(line.text) && !/^\s/.test(s)) { line.text += " "; line.cs.push({ c: " ", a: line.end, b: x }); }
         const seg = line.segs.at(-1);
         if (seg && gap < size * 1.6) { seg.text += (gap > size * 0.18 ? " " : "") + s; seg.end = x + it.width; } else line.segs.push({ text: s, x, end: x + it.width });
         const len = s.replace(/\s/g, "").length; chars += len;
         if (ICONS.test(font)) layout.iconFont.push({ line, start: line.text.length, end: line.text.length + s.length });
-        line.text += s; line.end = x + it.width; line.bold = line.bold && bold;
+        line.text += s; line.cs.push(...spread(s, x, it.width).map(c => (ICONS.test(font) ? { ...c, icon: true } : c))); line.end = x + it.width; line.bold = line.bold && bold;
         add(line.weight, size, len); line.size = Number(Object.entries(line.weight).sort((a, b) => b[1] - a[1])[0][0]); // the size most of the line uses
         add(layout.fonts, prettyFont(font), len); add(layout.sizes, Math.round(size * 2) / 2, len);
-      } else if (line && s) line.text += " ";
+      } else if (line && s) { line.text += " "; line.cs.push({ c: " ", a: line.end, b: line.end }); }
       if (it.hasEOL) close();
     }
     close();
@@ -55,13 +82,40 @@ export async function readPdf(data, pdfjs, options = {}) {
     pageRows.push({ n, W, H, lines: lines.filter(l => l.page === n) });
     for (const a of await page.getAnnotations().catch(() => [])) if (a.url) layout.links.push({ url: a.url, text: textUnder(lines, a.rect, n, x0, y0, H) });
   }
+  layout.pageSizes = pageRows.map(p => ({ w: p.W, h: p.H }));
   layout.columns = findColumns(pageRows);
   repeated(pageRows, layout);
   tidyLines(lines);
   groupPdf(lines);
   layout.iconFont = layout.iconFont.map(m => ({ ...m, line: lines.indexOf(m.line) })).filter(m => m.line >= 0);
-  for (const l of lines) for (const k of ["segs", "weight", "startX", "bulletGroup", "end"]) delete l[k];
+  for (const l of lines) for (const k of ["segs", "weight", "startX", "bulletGroup", "cs"]) delete l[k];
   return { kind: "pdf", pages: doc.numPages, lines, layout, doc };
+}
+
+// The PDF library leaves out "soft" hyphens, but some CV templates print every hyphen as one, so "2023 - 2024" would lose its dash.
+// The drawing commands still have them. Both lists are in the same order, so walk them together and put the hyphens back.
+function softHyphens(items, ops, OPS) {
+  const drawn = Array.from(ops.fnArray.map((f, k) => (f === OPS.showText ? ops.argsArray[k][0].filter(g => g?.unicode).map(g => g.unicode).join("").normalize("NFKC") : "")).join(""));
+  if (!drawn.includes("\u00ad")) return;
+  let d = 0, last = null, space = false;
+  for (const it of items) {
+    let s = "";
+    if (!it.str.trim()) { space = space || Boolean(it.str) && !it.hasEOL; continue; }
+    for (const c of it.str) {
+      if (/\s/.test(c)) { s += c; continue; }
+      while (d < drawn.length && (/\s/.test(drawn[d]) || (drawn[d] === "\u00ad" && c !== "\u00ad"))) if (drawn[d++] === "\u00ad") { if (s.trim()) s += /\s$/.test(s) ? "- " : "-"; else if (last && !space) last.str += "-"; else s += "- "; } // the end of the line before, or a dash between two dates
+      if (drawn[d] !== c) { const at = drawn.indexOf(c, d); if (at < 0 || at - d > 6) return; d = at; } // the lists don't match: change nothing more
+      s += c; d++;
+    }
+    it.str = s; last = it; space = /\s$/.test(s);
+  }
+}
+
+// Where each letter of a printed piece sits, from rough letter widths. Good enough to draw a box around a word.
+const wide = c => (/[mwMW@%]/.test(c) ? 1.55 : /[A-Z]/.test(c) ? 1.25 : /[iljtf.,:;'|!()\[\]]/.test(c) ? 0.52 : c === " " ? 0.55 : 1);
+function spread(s, x, width) {
+  const w = Array.from({ length: s.length }, (_, i) => wide(s[i])), sum = w.reduce((a, b) => a + b, 0) || 1; let at = x;
+  return w.map((v, i) => { const a = at; at += (v / sum) * width; return { c: s[i], a, b: at }; });
 }
 
 const ICONS = /awesome|icon|material|fontello|academicons|entypo|glyph/i;
@@ -69,7 +123,7 @@ function fontName(page, id) { try { return page.commonObjs.has(id) ? page.common
 const prettyFont = f => /^(?:[A-Z]{6}\+)?(?:CM|SF|LM)[A-Za-z]{1,10}\d+/.test(f) ? "Computer Modern, the LaTeX font" : f.replace(/^[A-Z]{6}\+/, "").replace(/[-,](?:Bold|Italic|Oblique|Regular|Roman|Medium|Light|SemiBold|Black|MT|PSMT|BoldItalic|BoldMT|ItalicMT|BoldItalicMT|Identity|H).*$/i, "").replace(/(?:PSMT|PS|MT)$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
 
 // Follows the drawing commands to learn how large each picture is on the page. Returns the largest share of the page.
-function pictures(ops, OPS, layout, W, H) {
+function pictures(ops, OPS, layout, W, H, [page, x0, y0]) {
   let m = [1, 0, 0, 1, 0, 0], biggest = 0; const stack = [];
   const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
   const kinds = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]);
@@ -82,7 +136,7 @@ function pictures(ops, OPS, layout, W, H) {
       const w = Math.hypot(m[0], m[1]), h = Math.hypot(m[2], m[3]), share = (w * h) / (W * H);
       biggest = Math.max(biggest, share);
       if (share > 0.4 || w < 3 || h < 3) return; // a full-page scan or background, or a thin line
-      if (w <= 30 && h <= 30) layout.icons++; else layout.pictures++;
+      if (w <= 30 && h <= 30) layout.icons++; else { layout.pictures++; layout.pics.push({ w, h, page, x: Math.min(m[4], m[4] + m[0] + m[2]) - x0, y: H - (Math.max(m[5], m[5] + m[1] + m[3]) - y0) }); }
     }
   });
   return biggest;
@@ -101,7 +155,8 @@ const DATEISH = /\b(?:19|20)\d{2}\b|\bpresent\b|\bcurrent\b/i;
 // Side-by-side text: many separate pieces that start at the same place, with other text to their left and almost nothing crossing over.
 // Right-aligned dates don't count, because they start at different places and are short.
 function findColumns(pages) {
-  for (const { n, W, lines } of pages) {
+  const found = [];
+  page: for (const { n, W, lines } of pages) {
     const segs = lines.flatMap((l, i) => l.segs.map(s => ({ ...s, y: l.y, i })));
     if (segs.length < 12) continue;
     const left = Math.min(...segs.map(s => s.x));
@@ -123,10 +178,11 @@ function findColumns(pages) {
       const mixed = near.find(s => s.end < x - 6 && near.some(r => r.i === s.i && r.x >= x - 4));
       const isMixed = jumps > 6 || (jumps > 3 && Boolean(mixed));
       if (isMixed) for (const l of lines) l.wide = l.y >= top && l.y <= bottom && l.segs.some(s => s.end < x - 6) && l.segs.some(s => s.x >= x - 4);
-      return { page: n, mixed: isMixed, jumps };
+      found.push({ page: n, mixed: isMixed, jumps, x, top, bottom });
+      continue page;
     }
   }
-  return null;
+  return found.length ? { ...found[0], mixed: found.some(f => f.mixed), cuts: found } : null;
 }
 
 // The same line at the top or bottom of every page, or a lone page number.
@@ -157,45 +213,54 @@ function groupPdf(lines) {
 }
 
 function tidyLines(lines) {
-  for (const l of lines) {
-    l.text = l.text.replace(/\s+/g, " ").trim();
-    l.bullet = BULLET.test(l.text + (/^\S$/.test(l.text) ? " x" : ""));
-    if (l.bullet) l.text = "• " + l.text.replace(BULLET, "").replace(/^\S$/, "");
-  }
+  for (const l of lines) finish(l, squeeze(l.cs, " "));
   // A bullet sign alone on its line belongs to the text that follows it.
   for (let i = lines.length - 2; i >= 0; i--) if (lines[i].text === "• " || lines[i].text === "•") {
     const b = lines[i], nx = lines[i + 1];
-    if (nx.page === b.page && Math.abs(nx.y - b.y) < nx.size && !nx.bullet) { nx.text = "• " + nx.text; nx.bullet = true; nx.x = Math.min(nx.x, b.x); }
+    if (nx.page === b.page && Math.abs(nx.y - b.y) < nx.size && !nx.bullet) { nx.src = [...DOT, ...nx.src]; nx.text = str(nx.src); nx.bullet = true; nx.x = Math.min(nx.x, b.x); }
     lines.splice(i, 1);
   }
 }
 
+// A person's reading order for a PDF: two columns are pulled apart instead of being read straight across.
+export function humanOrder(cv, untangle) {
+  const cuts = cv.layout.columns?.cuts || [], out = [];
+  const half = (l, cs) => { const bare = l.bullet && cs[0] === l.src[0] ? cs.slice(2) : cs, t = squeeze(bare.map(c => ({ ...c })), " "); return t.length ? finish({ ...l, x: t.find(c => c.a != null)?.a ?? l.x }, t, bare !== cs) : null; };
+  for (let n = 1; n <= cv.pages; n++) {
+    const page = cv.lines.filter(l => l.page === n && l.part === "body"), cut = cuts.find(c => c.page === n);
+    if (!cut) { out.push(...page); continue; }
+    const inside = l => l.y >= cut.top - 1 && l.y <= cut.bottom + 1, full = Math.min(Infinity, ...page.filter(l => l.y > cut.bottom + 1 && l.x < cut.x - 6 && l.end > cut.x + 6).map(l => l.y)); // where one wide column starts again
+    const left = [], right = [], above = [], below = [];
+    for (const l of page) {
+      if (!inside(l) && (l.y < cut.top || l.y >= full || l.end >= cut.x)) { (l.y < cut.top ? above : below).push(l); continue; }
+      const cs = l.src, a = half(l, cs.filter(c => c.a == null ? l.x < cut.x - 6 : c.a < cut.x - 4)), b = half(l, cs.filter(c => (c.a == null ? l.x >= cut.x - 6 : c.a >= cut.x - 4)));
+      if (a) left.push(a); if (b) right.push(b);
+    }
+    for (const s of [left, right]) { s.sort((p, q) => p.y - q.y || p.x - q.x); groupPdf(s); }
+    const g = l => l.group; left.forEach(l => { l.group = "L" + n + g(l); }); right.forEach(l => { l.group = "R" + n + g(l); });
+    above.sort((p, q) => p.y - q.y); out.push(...above, ...untangle([left, right].filter(s => s.length)), ...below.sort((p, q) => p.y - q.y));
+  }
+  return out;
+}
+
 /* ---------- DOCX ---------- */
 
-const kids = n => Array.from(n.childNodes || []);
-const kid = (n, name) => (n ? kids(n).find(c => c.nodeName === name) : undefined);
-const all = (n, name) => (n ? Array.from(n.getElementsByTagName(name)) : []);
-const val = n => n?.getAttribute?.("w:val");
-const on = n => Boolean(n) && !/^(0|false|off|none)$/i.test(val(n) || "");
-
-export async function readDocx(data, JSZip, Parser = globalThis.DOMParser) {
-  let zip;
-  try { zip = await JSZip.loadAsync(data); } catch { throw new CvError("This DOCX is damaged or isn't really a Word file. Open it in Word, save it again and try the new file."); }
-  const text = f => zip.file(f)?.async("string");
-  const xml = async f => { const s = await text(f); return s ? new Parser().parseFromString(s, "application/xml") : null; };
-  const main = await xml("word/document.xml");
-  if (!main) throw new CvError("This file doesn't have the parts of a Word document. Save it as .docx again and try the new file.");
-  const layout = blankLayout(), lines = [], styles = readStyles(await xml("word/styles.xml"), await xml("word/theme/theme1.xml"));
-  const rels = async f => Object.fromEntries(all(await xml(f), "Relationship").map(r => [r.getAttribute("Id"), r.getAttribute("Target")]));
-  const links = await rels("word/_rels/document.xml.rels");
+// Reads an open WordFile. Lines point into the parsed file (l.p is the paragraph, l.src the letters), so a fix can change the real document.
+export function readWord(word) {
+  const doms = new Map(), xml = path => { if (!doms.has(path)) doms.set(path, word.xml(path)); return doms.get(path); };
+  const main = xml("word/document.xml"), layout = blankLayout(), lines = [], letters = new Map();
+  const styles = readStyles(xml("word/styles.xml"), xml("word/theme/theme1.xml"));
+  const rels = f => Object.fromEntries(all(xml(f), "Relationship").map(r => [r.getAttribute("Id"), r.getAttribute("Target")]));
+  const links = rels("word/_rels/document.xml.rels");
   let group = 0;
 
-  function part(root, name, rel) {
+  function part(root, name, rel, path) {
     const boxes = [];
     const paragraph = (p, where) => {
       const pPr = kid(p, "w:pPr"), styleId = val(kid(pPr, "w:pStyle")), st = styles.get(styleId);
-      let out = "", boldChars = 0, chars = 0, size = 0;
-      const walk = (n, run, link) => {
+      const cs = []; let boldChars = 0, chars = 0, size = 0;
+      const put = (c, n, i) => { const e = n ? { c, n, i } : { c }; cs.push(e); if (n) (letters.get(n) || letters.set(n, []).get(n)).push(e); };
+      const walk = (n, run) => {
         switch (n.nodeName) {
           case "w:pPr": case "w:rPr": case "w:del": case "w:delText": case "mc:Fallback": case "w:moveFrom": return;
           case "w:instrText": {
@@ -206,39 +271,39 @@ export async function readDocx(data, JSZip, Parser = globalThis.DOMParser) {
           }
           case "w:fldSimple": if (/^\s*(PAGE|NUMPAGES)\b/.test(n.getAttribute("w:instr") || "")) { layout.pageNumbers = true; return; } break;
           case "w:hyperlink": {
-            const before = out.length, url = rel[n.getAttribute("r:id")];
-            kids(n).forEach(c => walk(c, run, true));
-            if (url && !url.startsWith("#")) layout.links.push({ url, text: out.slice(before) });
+            const before = cs.length, url = rel[n.getAttribute("r:id")];
+            kids(n).forEach(c => walk(c, run));
+            if (url && !url.startsWith("#")) layout.links.push({ url, text: str(cs.slice(before)) });
             return;
           }
           case "w:txbxContent": boxes.push(n); return;
           case "w:drawing": case "w:pict": case "w:object": picture(n); break;
-          case "w:tab": out += "\t"; return;
-          case "w:br": case "w:cr": if (n.getAttribute("w:type") !== "page") out += "\n"; return;
-          case "w:noBreakHyphen": out += "-"; return;
-          case "w:sym": out += "\uf0b7"; return;
+          case "w:tab": put("\t"); return;
+          case "w:br": case "w:cr": if (n.getAttribute("w:type") !== "page") put("\n"); return;
+          case "w:noBreakHyphen": put("-"); return;
+          case "w:sym": put("\uf0b7"); return;
           case "w:r": run = kid(n, "w:rPr") || null; break;
           case "w:t": {
-            const t = cleanText(n.textContent || ""), len = t.replace(/\s/g, "").length, f = styles.font(run, st), s = styles.size(run, st);
+            const raw = n.textContent || "", caps = on(kid(run, "w:caps")), len = cleanText(raw).replace(/\s/g, "").length;
             if (len) {
+              const f = styles.font(run, st), s = styles.size(run, st);
               add(layout.fonts, f, len); add(layout.sizes, s, len); chars += len; size = Math.max(size, s);
               if (on(kid(run, "w:b")) || (st?.bold && !kid(run, "w:b"))) boldChars += len;
-              if ((on(kid(run, "w:vanish")) || /^f{6}$/i.test(val(kid(run, "w:color")) || "")) && !kid(run, "w:highlight") && !kid(run, "w:shd") && !all(pPr, "w:shd").length && where === "body") layout.hidden.push(t.trim());
+              if ((on(kid(run, "w:vanish")) || /^f{6}$/i.test(val(kid(run, "w:color")) || "")) && !kid(run, "w:highlight") && !kid(run, "w:shd") && !all(pPr, "w:shd").length && where === "body") layout.hidden.push(cleanText(raw).trim());
             }
-            out += on(kid(run, "w:caps")) ? t.toUpperCase() : t;
+            for (let i = 0; i < raw.length; i++) { const c = letter(raw[i]), up = c.toUpperCase(); if (c) put(caps && up.length === 1 ? up : c, n, i); }
             return;
           }
         }
-        kids(n).forEach(c => walk(c, run, link));
+        kids(n).forEach(c => walk(c, run));
       };
-      kids(p).forEach(c => walk(c, null, false));
-      const listed = Boolean(kid(pPr, "w:numPr")) || st?.list;
+      kids(p).forEach(c => walk(c, null));
+      const listed = Boolean(kid(pPr, "w:numPr")) || st?.list, rows = [[]];
+      for (const c of cs) if (c.c === "\n") rows.push([]); else rows.at(-1).push(c);
       group++;
-      out.split("\n").forEach((t, k) => {
-        t = t.replace(/[^\S\t]+/g, " ").replace(/ ?\t+ ?/g, "  ").trim();
-        if (!t) return;
-        const typed = BULLET.test(t), bullet = k === 0 && (listed || typed);
-        lines.push({ text: bullet ? "• " + t.replace(BULLET, "") : t, part: where, page: 1, bullet, size, bold: chars > 0 && boldChars > chars * 0.9, style: st?.heading ? "heading" : "", group: out.includes("\n") ? ++group : group });
+      rows.forEach((row, k) => {
+        const t = squeeze(row); if (!t.length) return;
+        lines.push(finish({ id: `${p.getAttribute("cvid")}.${k}`, p, path, part: where, page: 1, size, bold: chars > 0 && boldChars > chars * 0.9, style: st?.heading ? "heading" : "", group: rows.length > 1 ? ++group : group }, t, k === 0 && listed));
       });
     };
     const block = (n, where) => {
@@ -253,28 +318,29 @@ export async function readDocx(data, JSZip, Parser = globalThis.DOMParser) {
     if (all(n, "c:chart").length || all(n, "dgm:relIds").length) { layout.charts++; return; }
     if (!all(n, "a:blip").length && !all(n, "v:imagedata").length) return;
     const e = all(n, "wp:extent")[0], w = Number(e?.getAttribute("cx") || 1e6) / 12700, h = Number(e?.getAttribute("cy") || 1e6) / 12700;
-    if (w <= 30 && h <= 30) layout.icons++; else layout.pictures++;
+    if (w <= 30 && h <= 30) layout.icons++; else { layout.pictures++; layout.pics.push({ w, h, n }); }
   }
 
-  const edges = async kind => {
-    for (const f of Object.keys(zip.files).filter(f => new RegExp(`^word/${kind}\\d*\\.xml$`).test(f)).sort()) {
+  const edges = kind => {
+    for (const f of [...word.parts.keys()].filter(f => new RegExp(`^word/${kind}\\d*\\.xml$`).test(f)).sort()) {
       const used = Object.entries(links).some(([id, t]) => t && f.endsWith("/" + t.split("/").pop()) && all(main, `w:${kind}Reference`).some(r => r.getAttribute("r:id") === id));
-      const d = used && await xml(f);
-      if (d) part(d.documentElement, kind, await rels(`word/_rels/${f.split("/").pop()}.rels`));
+      const d = used && xml(f);
+      if (d) part(d.documentElement, kind, rels(`word/_rels/${f.split("/").pop()}.rels`), f);
     }
   };
-  await edges("header");
-  const body = all(main, "w:body")[0];
-  part(body, "body", links);
-  await edges("footer");
+  edges("header");
+  part(all(main, "w:body")[0], "body", links, "word/document.xml");
+  edges("footer");
 
   const cols = all(main, "w:cols").filter(c => Number(c.getAttribute("w:num")) > 1);
   if (cols.length) layout.columns = { page: 1, mixed: false, jumps: 0 };
   layout.tracked = all(main, "w:ins").length + all(main, "w:del").length;
-  layout.comments = all(await xml("word/comments.xml"), "w:comment").length;
-  const pages = Number(all(await xml("docProps/app.xml"), "Pages")[0]?.textContent) || 0;
-  return { kind: "docx", pages, lines, layout };
+  layout.comments = all(xml("word/comments.xml"), "w:comment").length;
+  const pages = Number(all(xml("docProps/app.xml"), "Pages")[0]?.textContent) || 0;
+  return { kind: "docx", pages, lines, layout, word, doms, letters, styles };
 }
+
+export const readDocx = async (data, JSZip) => readWord(await WordFile.open(data, JSZip));
 
 function readStyles(doc, theme) {
   const by = new Map(), fontOf = f => f && (f.getAttribute("w:ascii") || (/^minor/.test(f.getAttribute("w:asciiTheme") || "") ? minor : /^major/.test(f.getAttribute("w:asciiTheme") || "") ? major : ""));
@@ -284,9 +350,9 @@ function readStyles(doc, theme) {
   for (const s of all(doc, "w:style")) {
     const id = s.getAttribute("w:styleId"), name = val(kid(s, "w:name")) || "", rPr = kid(s, "w:rPr"), pPr = kid(s, "w:pPr");
     by.set(id, { id, base: val(kid(s, "w:basedOn")), isDefault: s.getAttribute("w:default") === "1" && s.getAttribute("w:type") === "paragraph", heading: /^(heading|title)\b/i.test(name) || Boolean(kid(pPr, "w:outlineLvl")),
-      list: /^list\b/i.test(name) || Boolean(kid(pPr, "w:numPr")), bold: on(kid(rPr, "w:b")), font: fontOf(kid(rPr, "w:rFonts")), size: Number(val(kid(rPr, "w:sz"))) / 2 || 0 });
+      list: /^list\b/i.test(name) || Boolean(kid(pPr, "w:numPr")), bold: on(kid(rPr, "w:b")), color: val(kid(rPr, "w:color")) || "", font: fontOf(kid(rPr, "w:rFonts")), size: Number(val(kid(rPr, "w:sz"))) / 2 || 0 });
   }
   const normal = [...by.values()].find(s => s.isDefault);
   const up = (st, key) => { for (let s = st || normal, n = 0; s && n < 10; s = by.get(s.base), n++) if (s[key]) return s[key]; return normal?.[key] || defaults[key]; };
-  return { get: id => by.get(id), font: (run, st) => fontOf(kid(run, "w:rFonts")) || up(st, "font"), size: (run, st) => Number(val(kid(run, "w:sz"))) / 2 || up(st, "size") };
+  return { get: id => by.get(id), color: st => { for (let s = st || normal, n = 0; s && n < 10; s = by.get(s.base), n++) if (s.color) return s.color; return ""; }, font: (run, st) => fontOf(kid(run, "w:rFonts")) || up(st, "font"), size: (run, st) => Number(val(kid(run, "w:sz"))) / 2 || up(st, "size") };
 }
