@@ -4,95 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>CV Verdict: check a job link</title>
-<meta name="description" content="Paste a job link and see its deadline and requirements in one clear list.">
+<title>CV Verdict: check how software reads your CV</title>
+<meta name="description" content="Check a PDF or DOCX CV. See the text an ATS would probably read, with every problem explained, sourced and fixed.">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#10171c);--ink:light-dark(#14232b,#e6eef1);--dim:light-dark(#4d616b,#9fb2bb);--band:light-dark(#d5ecf3,#17303b);--line:light-dark(#c9d8de,#2c3f49);--go:light-dark(#0b5f7d,#8fd3ec);--on:light-dark(#fff,#0b1a21);--read:light-dark(#1b6e3c,#86d8a3);--partial:light-dark(#8a5300,#f0bd6a);--paste:light-dark(#a3264b,#f59ab4)}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
-.w{max-width:860px;margin:auto;padding:0 18px}
-header{background:var(--band);padding:20px 0 32px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;margin:0 0 30px}.brand img{width:32px;height:32px}.brand span{font-weight:500;font-size:14px;color:var(--dim)}
-h1{font-size:clamp(28px,6vw,40px);line-height:1.08;margin:0 0 8px;letter-spacing:-.02em}
-h2{font-size:22px;line-height:1.2;margin:0 0 4px}h3{font-size:16px;margin:22px 0 6px}
-p{margin:0 0 12px;max-width:66ch}.dim{color:var(--dim)}
-form{display:grid;gap:10px;margin-top:18px}label{font-weight:600}
-input,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1.5px solid var(--dim);border-radius:8px;padding:11px 12px}
-.row{display:grid;grid-template-columns:1fr auto;gap:10px}
-button{font:inherit;font-weight:650;min-height:46px;padding:0 20px;border:0;border-radius:8px;background:var(--go);color:var(--on);cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
-main.w{padding-top:26px;padding-bottom:60px}
-.s{font-weight:700}.read{color:var(--read)}.partial{color:var(--partial)}.paste,.error{color:var(--paste)}
-dl{display:grid;grid-template-columns:8.5em 1fr;gap:7px 14px;margin:16px 0}dt{color:var(--dim)}dd{margin:0}
-ul{margin:0;padding-left:20px}li{margin:4px 0}
-details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:600;min-height:32px}
-pre{white-space:pre-wrap;font:inherit;margin:8px 0 0}
-#log{border-top:1px solid var(--line);margin-top:34px;padding-top:18px}
-#log li{display:grid;grid-template-columns:1fr auto;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);margin:0}#log ul{list-style:none;padding:0}
-[hidden]{display:none!important}
-@media(max-width:560px){.row{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:8px}}
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header><div class="w">
-  <p class="brand"><img src="/icon.svg" alt="">CV Verdict <span>Early test version</span></p>
-  <h1>See what a job really asks for</h1>
-  <p>Paste a job link to get its deadline and requirements in one clear list. Nothing you enter is saved.</p>
-  <form id="f1"><label for="url">Job link</label>
-    <div class="row"><input id="url" type="text" inputmode="url" autocomplete="off" placeholder="https://" required><button>Read link</button></div>
-  </form>
+  <div class="top"><a class="brand" href="/"><img src="/icon.svg" alt="">CV Verdict</a>
+    <nav aria-label="Tools"><a href="/" aria-current="page">Check my CV</a><a href="/job">Read a job link</a></nav></div>
+  <h1>See your CV the way software reads it</h1>
+  <p>Employers often use an ATS, a program that reads CVs and stores them. This check shows the text it would probably get, and explains each problem with a source and a fix.</p>
+  <div class="drop" id="drop">
+    <label class="pick">Choose your CV<input type="file" id="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+    <p>PDF or DOCX, or drop the file here.</p>
+    <p class="dim">Your file is read inside this browser. It is not uploaded and not saved.</p>
+  </div>
+  <div class="tries"><span class="dim">No CV at hand?</span><button class="plain" type="button" data-sample="weak-cv.pdf">Try a weak sample</button><button class="plain" type="button" data-sample="strong-cv.docx">Try a strong sample</button></div>
 </div></header>
 <main class="w">
-  <section id="out" aria-live="polite"><p class="dim">The result will show here: title, company, place, deadline and requirements.</p></section>
-  <details id="pd"><summary>Paste the job text instead</summary>
-    <form id="f2"><label for="text">Job text</label><textarea id="text" rows="8" required minlength="40"></textarea><div><button>Read text</button></div></form>
-  </details>
-  <section id="log" hidden><h2>Links tried in this visit</h2><ul></ul></section>
+  <p id="status" role="status" hidden></p>
+  <section id="result" hidden>
+    <h2 id="filename"></h2>
+    <ul class="tally" id="tally"></ul>
+    <div class="two">
+      <div id="list"></div>
+      <div class="paper"><div><h2>What an ATS would probably read</h2><p class="dim">Tap a highlight to see the problem.</p></div><div class="cv" id="cv" tabindex="0" role="region" aria-label="Text read from your CV"></div></div>
+    </div>
+    <div class="more">
+      <details open><summary>What our reader picked up</summary><p class="dim">Application forms are often filled from your CV. If something here is wrong or missing, a real ATS may miss it too.</p><dl id="facts"></dl><div id="links"></div></details>
+      <details id="goodbox"><summary id="goodsum"></summary><ul id="good"></ul></details>
+      <details id="orig"><summary>See the original pages</summary><div class="pages" id="pages"></div></details>
+      <button class="plain" type="button" id="copy">Copy this report</button>
+    </div>
+  </section>
+  <section id="about">
+    <h2>What this check can and can't tell you</h2>
+    <p>No tool can promise that your CV will pass an ATS, because every system works differently. So there is no score here. You get a list of problems, each with the reason and where the advice comes from.</p>
+    <p>The checks are fixed rules, not AI. They work best on CVs in English.</p>
+  </section>
 </main>
-<script>
-{
-const $ = id => document.getElementById(id);
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-const LABEL = { read: "Read fully", partial: "Read, please check it", paste: "Can't read this link", error: "Didn't work" };
-const nice = d => d && new Date(d + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-
-function show(r) {
-  const out = $("out"), j = r.job;
-  out.replaceChildren(el("p", LABEL[r.status], "s " + r.status));
-  if (!j) {
-    out.append(el("p", r.message));
-    if (r.status === "paste") { out.append(el("p", "Open the job yourself, copy its text and paste it below.")); $("pd").open = true; }
-    return;
-  }
-  out.append(el("h2", j.title || "No title found"), el("p", j.company || "Company not found", "dim"));
-  if (j.closed) out.append(el("p", "This job looks closed.", "s error"));
-  else if (j.note) out.append(el("p", j.note, "partial"));
-  const dl = el("dl");
-  for (const [k, v] of [["Location", j.location], ["Job type", j.type], ["Salary", j.salary], ["Posted", nice(j.posted)], ["Deadline", nice(j.deadline)], ["How it was read", r.method]])
-    dl.append(el("dt", k), el("dd", v || "Not found", v ? "" : "dim"));
-  out.append(dl, el("h3", `Requirements found: ${j.requirements.length}`));
-  if (j.requirements.length) { const ul = el("ul"); j.requirements.forEach(x => ul.append(el("li", x))); out.append(ul); }
-  else out.append(el("p", "No clear requirements list. The full text below is still usable.", "dim"));
-  const d = el("details"); d.append(el("summary", "Full job text"), el("pre", j.description)); out.append(d);
-}
-
-async function ask(form, body, tag) {
-  const b = form.querySelector("button"), was = b.textContent;
-  b.disabled = true; b.textContent = "Reading…";
-  let r;
-  try {
-    const res = await fetch("/api/job", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    r = await res.json();
-  } catch { r = { status: "error", message: "Couldn't reach the tool. Check your connection and try again." }; }
-  b.disabled = false; b.textContent = was;
-  show(r);
-  const li = el("li"); li.append(el("span", r.job?.title ? `${tag}: ${r.job.title}` : tag), el("span", LABEL[r.status], "s " + r.status));
-  $("log").hidden = false; $("log").querySelector("ul").prepend(li);
-}
-$("f1").addEventListener("submit", e => { e.preventDefault(); const v = $("url").value.trim(); let h = v; try { h = new URL(/^https?:/i.test(v) ? v : "https://" + v).hostname.replace(/^www\./, ""); } catch {} ask(e.target, { url: v }, h); });
-$("f2").addEventListener("submit", e => { e.preventDefault(); ask(e.target, { text: $("text").value }, "Pasted text"); });
-}
-</script>
+<footer><div class="w">CV Verdict is an early test version.</div></footer>
+<script src="/vendor/jszip.min.js"></script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>

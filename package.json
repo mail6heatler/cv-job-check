@@ -1,9 +1,22 @@
 {
   "name": "cv-job-check",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
-  "engines": { "node": "22.x" },
-  "dependencies": { "cheerio": "1.2.0" }
+  "scripts": {
+    "build": "node scripts/vendor.mjs",
+    "dev": "npm run build && node scripts/dev.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "cheerio": "1.2.0",
+    "jszip": "3.10.2",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "0.9.12"
+  }
 }
